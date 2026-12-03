@@ -1,0 +1,32 @@
+  :root { --fg:#1f2430; --muted:#667085; --line:#e4e7ec; --bg:#f6f7f9; --accent:#2f5bea; --bad:#c0392b; --ok:#1e8e5a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width:960px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { margin:0 0 24px; color:var(--muted); }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:20px; margin-bottom:20px; }
+  h2 { font-size:16px; margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  input[type=text], select { width:100%; padding:8px 10px; border:1px solid #cfd4dc; border-radius:6px; font:inherit; }
+  input:disabled { background:#f2f4f7; }
+  .checks { display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding-top:6px; }
+  .checks label { display:inline-flex; gap:6px; align-items:center; margin:0; color:var(--fg); font-size:14px; }
+  .row { display:flex; gap:10px; align-items:center; margin-top:16px; flex-wrap:wrap; }
+  button { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid #cfd4dc; background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  td.actions { text-align:right; white-space:nowrap; }
+  td.actions button { margin-left:6px; padding:4px 10px; font-size:13px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:99px; background:#eef2ff; color:#3b4fb8; font-size:12px; margin-right:4px; }
+  .state-on { color:var(--ok); } .state-off { color:var(--bad); }
+  tr.inactive td:not(.actions) { color:var(--muted); }
+  #msg { min-height:22px; margin:0 0 12px; font-size:14px; }
+  #msg.err { color:var(--bad); } #msg.ok { color:var(--ok); }
+  .empty { color:var(--muted); padding:14px 8px; }
+  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+  .checks.top { margin-top:14px; }

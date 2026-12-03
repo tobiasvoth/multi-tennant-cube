@@ -10,7 +10,8 @@ Eine Cube-Instanz für drei unabhängige Teams (`team_a`, `team_b`, `team_c`). J
 | `cube.js` | Mandantenlogik: App-ID, Orchestrator, Modellquelle, DB-Verbindung, Gruppen, SQL-API (JWT-Prüfung) |
 | `model/<team>/cubes/*.yml` | Datenmodell je Team inkl. Pre-Aggregation und `access_policy` |
 | `postgres/` | Demo-Daten, Schema und Lese-User je Team |
-| `users.csv` | SQL-API-Benutzer: Mandant, Gruppen, aktiv |
+| `users.csv` | Benutzer: Mandant, Gruppen, aktiv |
+| `user-admin/` | Weboberfläche zur Pflege von `users.csv` (Port 9999) |
 | `scripts/make_token.py` | Test-Token erzeugen (nur Entwicklung) |
 | `scripts/smoke-test.sh` | Prüft Zugriff und Trennung |
 
@@ -62,6 +63,16 @@ psql -h localhost -p 15100 -U admin@example.com -d cube -c "SELECT SUM(total_amo
 ```
 
 Das Token läuft nach einer Stunde ab, danach neu erzeugen. In Produktion stellt der Identity Provider das JWT aus.
+
+## Benutzerverwaltung (Weboberfläche)
+
+`http://localhost:9999` (nur lokal, per SSH-Tunnel von außen). Anmeldung mit `ADMIN_USER` / `ADMIN_PASSWORD` aus der `.env` (Pflicht, mind. 12 Zeichen).
+Benutzer anlegen, Mandant und Gruppen ändern, sperren/entsperren und löschen. Die Änderung steht sofort in `users.csv`, Cube liest sie bei der nächsten Anmeldung.
+
+- Mandanten stammen aus den Ordnern unter `model/`, Gruppen sind frei wählbar (Vorschläge: `admin`, `analyst`).
+- Wer die Seite bedienen kann, kann sich selbst zum Admin machen. Das Passwort entsprechend schützen.
+- `users.csv` ändert sich im Betrieb. Bei `git pull` auf dem Server keine Änderungen überschreiben, und danach `docker compose up -d --force-recreate cube_api user_admin`, weil Git die Datei ersetzt und der Bind-Mount sonst noch die alte Datei zeigt.
+- Kommentare in der CSV außerhalb des Kopfes gehen beim Speichern verloren.
 
 ## So funktioniert die Trennung
 

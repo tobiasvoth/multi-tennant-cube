@@ -5,6 +5,7 @@
 #   cube_api            REST-API (Host-Port 4100) und SQL-API (Host-Port 15100)
 #   cube_refresh_worker baut Pre-Aggregations für alle Mandanten (scheduledRefreshContexts)
 #   cubestore_*         Cube Store (Router + Worker), nur intern erreichbar
+#   user_admin          Weboberfläche für users.csv (Host-Port 9999)
 #
 # Start:  cp .env.example .env  (Werte ändern)  ->  docker compose up -d
 
@@ -52,6 +53,25 @@ services:
       # Host-Ports bewusst abseits von 3000/4000/5432/15432/8080/8088/8010/5008 (SSH-Tunnel). Für Produktion hinter einen Reverse Proxy mit TLS stellen und 127.0.0.1 entfernen
       - "127.0.0.1:${CUBE_API_PORT:-4100}:4000"
       - "127.0.0.1:${CUBE_SQL_PORT:-15100}:15432"
+
+  # Weboberfläche zum Anlegen/Ändern von Benutzern (schreibt users.csv, Cube liest sie bei jeder Anmeldung)
+  user_admin:
+    build: ./user-admin
+    restart: unless-stopped
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Bitte ADMIN_PASSWORD in .env setzen (mind. 12 Zeichen)}
+      USERS_FILE: /data/users.csv
+      MODEL_DIR: /model
+    volumes:
+      - ./users.csv:/data/users.csv # schreibbar; Cube mountet dieselbe Datei read-only
+      - ./model:/model:ro # nur zur Auswahl der Mandanten
+    ports:
+      # Nur lokal erreichbar (Zugriff per SSH-Tunnel). Nach außen nur mit TLS und Zugriffsschutz öffnen.
+      - "127.0.0.1:${USER_ADMIN_PORT:-9999}:9999"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
 
   cube_refresh_worker:
     <<: *cube-common

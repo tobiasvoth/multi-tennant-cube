@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benutzerverwaltung</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>Benutzerverwaltung</h1>
+  <p class="sub">Benutzer für REST-API und SQL-API. Änderungen gelten sofort, ohne Neustart von Cube.</p>
+  <p id="msg" role="status"></p>
+
+  <section>
+    <h2 id="form-title">Benutzer anlegen</h2>
+    <form id="form" autocomplete="off">
+      <div class="grid">
+        <div>
+          <label for="f-user">Benutzername (= <code>sub</code> im Token)</label>
+          <input id="f-user" type="text" placeholder="anna@example.com" required>
+        </div>
+        <div>
+          <label for="f-tenant">Mandant</label>
+          <select id="f-tenant" required></select>
+        </div>
+        <div>
+          <label>Gruppen</label>
+          <div class="checks" id="f-groups"></div>
+        </div>
+        <div>
+          <label for="f-extra">Weitere Gruppen (kommagetrennt)</label>
+          <input id="f-extra" type="text" placeholder="z. B. viewer, finance">
+        </div>
+      </div>
+      <div class="checks top">
+        <label><input id="f-active" type="checkbox" checked> Aktiv</label>
+      </div>
+      <div class="row">
+        <button class="primary" id="f-submit" type="submit">Anlegen</button>
+        <button id="f-cancel" type="button" hidden>Abbrechen</button>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Benutzer</h2>
+    <table>
+      <thead><tr><th>Benutzer</th><th>Mandant</th><th>Gruppen</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
