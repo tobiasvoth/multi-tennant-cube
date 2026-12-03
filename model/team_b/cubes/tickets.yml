@@ -1,0 +1,58 @@
+# Team B: Support-Tickets
+cubes:
+  - name: tickets
+    sql_table: team_b.tickets
+
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+
+      - name: priority
+        sql: priority
+        type: string
+
+      - name: status
+        sql: status
+        type: string
+
+      - name: created_at
+        sql: created_at
+        type: time
+
+    measures:
+      - name: count
+        type: count
+
+      - name: avg_resolution_hours
+        sql: resolution_hours
+        type: avg
+
+    pre_aggregations:
+      - name: daily_by_priority
+        measures:
+          - CUBE.count
+          - CUBE.avg_resolution_hours
+        dimensions:
+          - CUBE.priority
+          - CUBE.status
+        time_dimension: CUBE.created_at
+        granularity: day
+        refresh_key:
+          every: 1 hour
+        external: true
+
+    access_policy:
+      - group: admin
+        member_level:
+          includes: "*"
+      - group: analyst
+        member_level:
+          includes: "*"
+        # Zeilenfilter: Analysten sehen keine internen Tickets
+        row_level:
+          filters:
+            - member: priority
+              operator: notEquals
+              values: ["internal"]

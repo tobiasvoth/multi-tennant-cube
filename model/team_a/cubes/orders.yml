@@ -1,0 +1,54 @@
+# Team A: Bestellungen
+cubes:
+  - name: orders
+    sql_table: team_a.orders
+
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+
+      - name: status
+        sql: status
+        type: string
+
+      - name: country
+        sql: country
+        type: string
+
+      - name: created_at
+        sql: created_at
+        type: time
+
+    measures:
+      - name: count
+        type: count
+
+      - name: total_amount
+        sql: amount
+        type: sum
+
+    pre_aggregations:
+      - name: daily_by_country
+        measures:
+          - CUBE.count
+          - CUBE.total_amount
+        dimensions:
+          - CUBE.country
+          - CUBE.status
+        time_dimension: CUBE.created_at
+        granularity: day
+        refresh_key:
+          every: 1 hour
+        external: true # liegt in Cube Store, die Quelldatenbank bleibt read-only
+
+    # Nur die hier genannten Gruppen haben Zugriff, alle anderen (auch "default") nicht.
+    access_policy:
+      - group: admin
+        member_level:
+          includes: "*"
+      - group: analyst
+        member_level:
+          excludes:
+            - total_amount # Analysten sehen keine Umsätze

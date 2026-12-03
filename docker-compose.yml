@@ -1,0 +1,114 @@
+# Cube Core – eine Instanz, drei Mandanten (team_a, team_b, team_c)
+#
+# Dienste:
+#   postgres            Demo-Datenbank mit je einem Schema und einem Lese-User pro Team
+#   cube_api            REST-API (Host-Port 4100) und SQL-API (Host-Port 15100)
+#   cube_refresh_worker baut Pre-Aggregations für alle Mandanten (scheduledRefreshContexts)
+#   cubestore_*         Cube Store (Router + Worker), nur intern erreichbar
+#
+# Start:  cp .env.example .env  (Werte ändern)  ->  docker compose up -d
+
+name: cube-multitenant
+
+x-cube-env: &cube-env
+  CUBEJS_DEV_MODE: "false" # Pflicht: im Dev-Modus braucht die API kein Token
+  CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:?Bitte CUBEJS_API_SECRET in .env setzen}
+  CUBEJS_CUBESTORE_HOST: cubestore_router
+  CUBEJS_LOG_LEVEL: ${CUBEJS_LOG_LEVEL:-info}
+  CUBEJS_SCHEDULED_REFRESH_TIMER: "false" # nur der Refresh-Worker aktualisiert
+  # Verbindungsdaten zur Quelldatenbank (Zugangsdaten je Team, gelesen in cube.js)
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB:-analytics}
+  TEAM_A_DB_USER: cube_team_a
+  TEAM_A_DB_PASSWORD: ${TEAM_A_DB_PASSWORD:?Bitte TEAM_A_DB_PASSWORD in .env setzen}
+  TEAM_B_DB_USER: cube_team_b
+  TEAM_B_DB_PASSWORD: ${TEAM_B_DB_PASSWORD:?Bitte TEAM_B_DB_PASSWORD in .env setzen}
+  TEAM_C_DB_USER: cube_team_c
+  TEAM_C_DB_PASSWORD: ${TEAM_C_DB_PASSWORD:?Bitte TEAM_C_DB_PASSWORD in .env setzen}
+  # Passwörter der SQL-API-User (Benutzername = Mandant, z. B. team_a)
+  TEAM_A_SQL_PASSWORD: ${TEAM_A_SQL_PASSWORD:?Bitte TEAM_A_SQL_PASSWORD in .env setzen}
+  TEAM_B_SQL_PASSWORD: ${TEAM_B_SQL_PASSWORD:?Bitte TEAM_B_SQL_PASSWORD in .env setzen}
+  TEAM_C_SQL_PASSWORD: ${TEAM_C_SQL_PASSWORD:?Bitte TEAM_C_SQL_PASSWORD in .env setzen}
+
+x-cube-common: &cube-common
+  image: cubejs/cube:${CUBE_VERSION:-v1.8.22}
+  restart: unless-stopped
+  volumes:
+    - ./cube.js:/cube/conf/cube.js:ro
+    - ./model:/cube/conf/model:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+    cubestore_router:
+      condition: service_started
+    cubestore_worker_1:
+      condition: service_started
+
+services:
+  cube_api:
+    <<: *cube-common
+    environment:
+      <<: *cube-env
+      CUBEJS_PG_SQL_PORT: "15432" # SQL-API (Postgres-Protokoll); Zugriff über checkSqlAuth in cube.js
+    ports:
+      # Host-Ports bewusst abseits von 3000/4000/5432/15432/8080/8088/8010/5008 (SSH-Tunnel). Für Produktion hinter einen Reverse Proxy mit TLS stellen und 127.0.0.1 entfernen
+      - "127.0.0.1:${CUBE_API_PORT:-4100}:4000"
+      - "127.0.0.1:${CUBE_SQL_PORT:-15100}:15432"
+
+  cube_refresh_worker:
+    <<: *cube-common
+    environment:
+      <<: *cube-env
+      CUBEJS_REFRESH_WORKER: "true"
+
+  cubestore_router:
+    image: ${CUBESTORE_IMAGE:-cubejs/cubestore:v1.8.22}
+    restart: unless-stopped
+    environment:
+      CUBESTORE_SERVER_NAME: cubestore_router:9999
+      CUBESTORE_META_PORT: "9999"
+      CUBESTORE_WORKERS: cubestore_worker_1:10001
+      CUBESTORE_REMOTE_DIR: /cube/data
+    volumes:
+      - cubestore_data:/cube/data
+
+  cubestore_worker_1:
+    image: ${CUBESTORE_IMAGE:-cubejs/cubestore:v1.8.22}
+    restart: unless-stopped
+    environment:
+      CUBESTORE_SERVER_NAME: cubestore_worker_1:10001
+      CUBESTORE_WORKER_PORT: "10001"
+      CUBESTORE_META_ADDR: cubestore_router:9999
+      CUBESTORE_WORKERS: cubestore_worker_1:10001
+      CUBESTORE_REMOTE_DIR: /cube/data
+    volumes:
+      - cubestore_data:/cube/data
+    depends_on:
+      - cubestore_router
+
+  # Demo-Datenbank. In Produktion durch die echte Datenbank ersetzen (BigQuery, Postgres, ...)
+  # und in cube.js die driverFactory anpassen.
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-analytics}
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Bitte POSTGRES_PASSWORD in .env setzen}
+      TEAM_A_DB_PASSWORD: ${TEAM_A_DB_PASSWORD:?}
+      TEAM_B_DB_PASSWORD: ${TEAM_B_DB_PASSWORD:?}
+      TEAM_C_DB_PASSWORD: ${TEAM_C_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/seed:/seed:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  cubestore_data:

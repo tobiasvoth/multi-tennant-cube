@@ -1,0 +1,49 @@
+# Team C: Sensor-Messwerte
+cubes:
+  - name: sensor_readings
+    sql_table: team_c.sensor_readings
+
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+
+      - name: device
+        sql: device
+        type: string
+
+      - name: measured_at
+        sql: measured_at
+        type: time
+
+    measures:
+      - name: count
+        type: count
+
+      - name: avg_value
+        sql: value
+        type: avg
+
+      - name: max_value
+        sql: value
+        type: max
+
+    pre_aggregations:
+      - name: daily_by_device
+        measures:
+          - CUBE.count
+          - CUBE.avg_value
+          - CUBE.max_value
+        dimensions:
+          - CUBE.device
+        time_dimension: CUBE.measured_at
+        granularity: day
+        refresh_key:
+          every: 1 hour
+        external: true
+
+    access_policy:
+      - group: "*" # alle Gruppen dieses Mandanten
+        member_level:
+          includes: "*"
