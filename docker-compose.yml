@@ -26,16 +26,13 @@ x-cube-env: &cube-env
   TEAM_B_DB_PASSWORD: ${TEAM_B_DB_PASSWORD:?Bitte TEAM_B_DB_PASSWORD in .env setzen}
   TEAM_C_DB_USER: cube_team_c
   TEAM_C_DB_PASSWORD: ${TEAM_C_DB_PASSWORD:?Bitte TEAM_C_DB_PASSWORD in .env setzen}
-  # Passwörter der SQL-API-User (Benutzername = Mandant, z. B. team_a)
-  TEAM_A_SQL_PASSWORD: ${TEAM_A_SQL_PASSWORD:?Bitte TEAM_A_SQL_PASSWORD in .env setzen}
-  TEAM_B_SQL_PASSWORD: ${TEAM_B_SQL_PASSWORD:?Bitte TEAM_B_SQL_PASSWORD in .env setzen}
-  TEAM_C_SQL_PASSWORD: ${TEAM_C_SQL_PASSWORD:?Bitte TEAM_C_SQL_PASSWORD in .env setzen}
 
 x-cube-common: &cube-common
   image: cubejs/cube:${CUBE_VERSION:-v1.8.22}
   restart: unless-stopped
   volumes:
     - ./cube.js:/cube/conf/cube.js:ro
+    - ./users.csv:/cube/conf/users.csv:ro
     - ./model:/cube/conf/model:ro
   depends_on:
     postgres:
@@ -50,7 +47,7 @@ services:
     <<: *cube-common
     environment:
       <<: *cube-env
-      CUBEJS_PG_SQL_PORT: "15432" # SQL-API (Postgres-Protokoll); Zugriff über checkSqlAuth in cube.js
+      CUBEJS_PG_SQL_PORT: "15432" # SQL-API (Postgres-Protokoll); Passwort = JWT, Benutzer in users.csv (checkSqlAuth in cube.js)
     ports:
       # Host-Ports bewusst abseits von 3000/4000/5432/15432/8080/8088/8010/5008 (SSH-Tunnel). Für Produktion hinter einen Reverse Proxy mit TLS stellen und 127.0.0.1 entfernen
       - "127.0.0.1:${CUBE_API_PORT:-4100}:4000"

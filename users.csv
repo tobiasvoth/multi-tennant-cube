@@ -1,0 +1,10 @@
+# Benutzer für REST-API und SQL-API. Token/Passwort = JWT (python3 scripts/make_token.py <tenant> <gruppen> <user>).
+# user      = Benutzername beim Login, muss dem "sub" im Token entsprechen
+# tenant    = Mandant; muss auch im Token stehen
+# groups    = Rollen/Scope, getrennt mit |  (z. B. admin|analyst); die Token-Gruppen werden ignoriert
+# active    = true/false; false sperrt den Benutzer sofort (Änderungen gelten ohne Neustart)
+user,tenant,groups,active
+anna@example.com,team_a,analyst,true
+admin@example.com,team_a,admin,true
+ben@example.com,team_b,analyst,true
+cora@example.com,team_c,analyst,true

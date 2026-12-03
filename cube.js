@@ -11,6 +11,9 @@
  * Wichtig: Fehlt der Mandant oder ist er unbekannt, wirft tenantOf() einen Fehler.
  * Es gibt bewusst keinen Standard-Mandanten (fail closed).
  */
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { FileRepository } = require('@cubejs-backend/server-core');
 
 const required = (name) => {
@@ -42,9 +45,6 @@ const tenantConfig = (id, prefix) => ({
     user: required(`${prefix}_DB_USER`),
     password: required(`${prefix}_DB_PASSWORD`),
   },
-  // Passwort des SQL-API-Users (Benutzername = Mandant)
-  sqlPassword: required(`${prefix}_SQL_PASSWORD`),
-  sqlGroups: (process.env[`${prefix}_SQL_GROUPS`] || 'analyst').split(','),
 });
 
 const TENANTS = Object.freeze({
@@ -62,6 +62,70 @@ const tenantOf = (ctx) => {
 };
 
 const appIdOf = (ctx) => `CUBE_APP_${tenantOf(ctx)}`;
+
+// --- Benutzerverwaltung per CSV (REST-API und SQL-API) -----------------------------
+// Datei users.csv (Spalten: user,tenant,groups,active). Mandant und Gruppen (= Scope) kommen
+// aus der CSV, nicht aus dem Token: Das Token beweist nur die Identität (Signatur, exp, sub).
+const USERS_FILE = process.env.USERS_FILE || path.join(__dirname, 'users.csv');
+let usersCache = { mtimeMs: 0, users: new Map() };
+
+const loadUsers = () => {
+  const { mtimeMs } = fs.statSync(USERS_FILE);
+  if (mtimeMs === usersCache.mtimeMs) return usersCache.users; // Änderungen ohne Neustart
+  const users = new Map();
+  const lines = fs.readFileSync(USERS_FILE, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [user, tenant, groups = '', active = 'true'] = line.split(',').map((v) => v.trim());
+    if (user === 'user' && tenant === 'tenant') continue; // Kopfzeile
+    if (!user || !tenant || active.toLowerCase() !== 'true') continue;
+    users.set(user, { tenant, groups: groups.split('|').filter(Boolean) });
+  }
+  usersCache = { mtimeMs, users };
+  return users;
+};
+
+// HS256-JWT prüfen: Algorithmus fest, Signatur zeitkonstant, exp Pflicht, nbf wenn vorhanden.
+const verifyJwt = (token, secret) => {
+  const parts = String(token ?? '').split('.');
+  if (parts.length !== 3) throw new Error('kein JWT');
+  const [h, p, sig] = parts;
+  const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'));
+  if (header.alg !== 'HS256') throw new Error('Algorithmus nicht erlaubt');
+  const expected = crypto.createHmac('sha256', secret).update(`${h}.${p}`).digest();
+  const given = Buffer.from(sig, 'base64url');
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    throw new Error('Signatur ungültig');
+  }
+  const claims = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof claims.exp !== 'number' || claims.exp <= now) throw new Error('Token abgelaufen oder ohne exp');
+  if (typeof claims.nbf === 'number' && claims.nbf > now) throw new Error('Token noch nicht gültig');
+  return claims;
+};
+
+// Gemeinsame Anmeldung für REST (Bearer-Token) und SQL (Passwort = Token).
+// expectedUser: bei SQL der Benutzername, der zur sub im Token passen muss.
+// Der genaue Grund einer Ablehnung steht nur im Server-Log, nie in der Antwort.
+const authenticate = (kind, token, expectedUser) => {
+  let claims;
+  try {
+    claims = verifyJwt(token, required('CUBEJS_API_SECRET'));
+    if (typeof claims.sub !== 'string' || !claims.sub) throw new Error('sub fehlt');
+    if (expectedUser !== undefined && claims.sub !== expectedUser) {
+      throw new Error('sub passt nicht zum Benutzernamen');
+    }
+    const user = loadUsers().get(claims.sub);
+    if (!user) throw new Error('Benutzer nicht in users.csv oder deaktiviert');
+    if (claims.tenant !== user.tenant) throw new Error('Mandant im Token passt nicht zur CSV');
+    tenantOf({ securityContext: { tenant: user.tenant } }); // unbekannten Mandanten ablehnen
+    return { tenant: user.tenant, groups: user.groups, sub: claims.sub };
+  } catch (err) {
+    console.log(JSON.stringify({ event: 'auth_failed', kind, user: claims?.sub ?? expectedUser, reason: err.message }));
+    throw new Error('Anmeldung fehlgeschlagen');
+  }
+};
 
 module.exports = {
   // --- Trennung pro Mandant -------------------------------------------------
@@ -83,18 +147,19 @@ module.exports = {
   // Ohne Gruppen gilt "default" – das ist in den Beispielmodellen nicht freigegeben.
   contextToGroups: ({ securityContext }) => securityContext?.groups ?? ['default'],
 
-  // --- SQL-API ----------------------------------------------------------------
-  // Benutzername = Mandant. Das Passwort prüft Cube gegen den zurückgegebenen Wert.
-  checkSqlAuth: async (req, userName) => {
-    if (!Object.hasOwn(TENANTS, userName)) {
-      throw new Error('Unbekannter SQL-Benutzer');
-    }
-    const tenant = TENANTS[userName];
-    return {
-      password: tenant.sqlPassword,
-      securityContext: { tenant: userName, groups: tenant.sqlGroups, sub: `sql:${userName}` },
-    };
+  // --- Anmeldung --------------------------------------------------------------
+  // REST-API: Authorization-Header mit JWT (ersetzt die Standardprüfung von Cube).
+  // Signatur/exp/sub werden geprüft, Mandant und Gruppen kommen aus users.csv.
+  checkAuth: async (req, auth) => {
+    req.securityContext = authenticate('rest', String(auth ?? '').replace(/^Bearer\s+/i, ''));
   },
+
+  // SQL-API: Passwort = JWT, Benutzername = sub. Das Passwort wird unverändert zurückgegeben,
+  // damit Cube es gegen die Eingabe vergleicht. In sub steht die Person (Nutzungslog).
+  checkSqlAuth: async (req, userName, password) => ({
+    password,
+    securityContext: authenticate('sql', password, userName),
+  }),
   // Kein Benutzerwechsel in der SQL-API, sonst könnte man den Mandanten wechseln.
   canSwitchSqlUser: () => false,
 

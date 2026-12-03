@@ -7,10 +7,11 @@ Eine Cube-Instanz für drei unabhängige Teams (`team_a`, `team_b`, `team_c`). J
 | Datei | Zweck |
 |---|---|
 | `docker-compose.yml` | Cube API, Refresh-Worker, Cube Store (Router + Worker), Demo-Postgres |
-| `cube.js` | Mandantenlogik: App-ID, Orchestrator, Modellquelle, DB-Verbindung, Gruppen, SQL-API |
+| `cube.js` | Mandantenlogik: App-ID, Orchestrator, Modellquelle, DB-Verbindung, Gruppen, SQL-API (JWT-Prüfung) |
 | `model/<team>/cubes/*.yml` | Datenmodell je Team inkl. Pre-Aggregation und `access_policy` |
 | `postgres/` | Demo-Daten, Schema und Lese-User je Team |
-| `scripts/make-token.js` | Test-Token erzeugen (nur Entwicklung) |
+| `users.csv` | SQL-API-Benutzer: Mandant, Gruppen, aktiv |
+| `scripts/make_token.py` | Test-Token erzeugen (nur Entwicklung) |
 | `scripts/smoke-test.sh` | Prüft Zugriff und Trennung |
 
 ## Start
@@ -26,7 +27,8 @@ Beim ersten Start legt Postgres die Demo-Daten und die Rollen an. Neu aufsetzen:
 ## Testen
 
 ```bash
-TOKEN=$(node scripts/make-token.js team_a analyst anna@example.com)
+# sub (3. Argument) muss in users.csv stehen
+TOKEN=$(python3 scripts/make_token.py team_a analyst anna@example.com)
 
 # Modell des Teams
 curl -H "Authorization: $TOKEN" http://localhost:4100/cubejs-api/v1/meta
@@ -39,15 +41,32 @@ curl -G -H "Authorization: $TOKEN" http://localhost:4100/cubejs-api/v1/load \
 ./scripts/smoke-test.sh
 ```
 
-SQL-API (Benutzername = Mandant, Passwort aus `.env`):
+Benutzer und Rollen verwaltet `users.csv`, für **REST-API und SQL-API** gleichermaßen. Bei REST ist das JWT der Bearer-Token, bei SQL das Passwort (Benutzername = `sub`):
+
+```csv
+user,tenant,groups,active
+anna@example.com,team_a,analyst,true
+admin@example.com,team_a,admin,true
+```
+
+`tenant` und `groups` kommen aus der CSV, nicht aus dem Token. Das Token beweist nur die Identität (Signatur, `exp`, `sub`). Wer ein Token mit `groups: ["admin"]` baut, bleibt Analyst, wenn die CSV es so sagt. `active=false` sperrt sofort, Änderungen an der CSV gelten ohne Neustart (die Datei ist read-only gemountet).
 
 ```bash
-PGPASSWORD=<TEAM_A_SQL_PASSWORD> psql -h localhost -p 15100 -U team_a -c "SELECT COUNT(*) FROM orders"
+# analyst
+export PGPASSWORD=$(python3 scripts/make_token.py team_a analyst anna@example.com)
+psql -h localhost -p 15100 -U anna@example.com -d cube -c "SELECT COUNT(*) FROM orders"
+
+# admin
+export PGPASSWORD=$(python3 scripts/make_token.py team_a admin admin@example.com)
+psql -h localhost -p 15100 -U admin@example.com -d cube -c "SELECT SUM(total_amount) FROM orders"
 ```
+
+Das Token läuft nach einer Stunde ab, danach neu erzeugen. In Produktion stellt der Identity Provider das JWT aus.
 
 ## So funktioniert die Trennung
 
-1. Das Token enthält `tenant` (und `groups`, `sub`). Cube prüft die Signatur und legt den Inhalt als `securityContext` ab.
+1. Das Token enthält `sub` und `tenant`. Cube prüft Signatur und `exp`, `users.csv` bestimmt Mandant und Gruppen (Token-Gruppen werden ignoriert).
+   Das Ergebnis liegt als `securityContext` vor.
 2. `cube.js` leitet daraus pro Anfrage ab: App-ID, Orchestrator-ID, Modellordner, DB-Zugangsdaten, Pre-Aggregation-Schema.
 3. Unbekannte oder fehlende Mandanten werfen einen Fehler. Es gibt keinen Standardmandanten.
 4. `access_policy` in den Modellen steuert pro Gruppe, welche Members und Zeilen sichtbar sind.
@@ -55,7 +74,7 @@ PGPASSWORD=<TEAM_A_SQL_PASSWORD> psql -h localhost -p 15100 -U team_a -c "SELECT
 
 ## Neues Team hinzufügen
 
-1. In `cube.js` unter `TENANTS` eintragen und die Umgebungsvariablen (`TEAM_X_DB_USER`, `TEAM_X_DB_PASSWORD`, `TEAM_X_SQL_PASSWORD`) in `docker-compose.yml` und `.env` ergänzen.
+1. In `cube.js` unter `TENANTS` eintragen und die Umgebungsvariablen (`TEAM_X_DB_USER`, `TEAM_X_DB_PASSWORD`) in `docker-compose.yml` und `.env` ergänzen.
 2. Ordner `model/team_x/cubes/` mit den Modellen anlegen.
 3. DB-User mit Leserecht nur auf die eigenen Daten anlegen.
 
