@@ -82,11 +82,12 @@ function startEdit(u) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function button(text, onClick, cls) {
+function button(text, onClick, cls, disabled) {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = text;
   if (cls) b.className = cls;
+  if (disabled) { b.disabled = true; b.title = "Benutzer ist gesperrt"; }
   b.addEventListener("click", onClick);
   return b;
 }
@@ -138,6 +139,7 @@ function renderRows() {
     const actions = document.createElement("td");
     actions.className = "actions";
     actions.append(
+      button("Token", () => showToken(u), "", !u.active),
       button("Bearbeiten", () => startEdit(u)),
       button(u.active ? "Sperren" : "Entsperren", () =>
         run(() => api("PUT", "/api/users/" + encodeURIComponent(u.user), { active: !u.active }),
@@ -153,6 +155,38 @@ function renderRows() {
   });
   body.replaceChildren(...rows);
 }
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const box = $("t-value");
+    box.focus();
+    box.select();
+    return document.execCommand("copy"); // Fallback ohne Clipboard-API
+  }
+}
+
+async function showToken(u) {
+  try {
+    const hours = Number($("t-hours").value);
+    const data = await api("POST", "/api/users/" + encodeURIComponent(u.user) + "/token", { hours });
+    $("t-user").textContent = data.user;
+    $("t-value").value = data.token;
+    $("t-info").textContent = "Mandant " + data.tenant + ", gültig bis " + new Date(data.expires_at * 1000).toLocaleString("de-DE");
+    $("token-box").hidden = false;
+    const copied = await copyText(data.token);
+    say(copied ? "Token für " + data.user + " erzeugt und in die Zwischenablage kopiert." : "Token erzeugt. Bitte aus dem Feld kopieren.", copied ? "ok" : "");
+  } catch (err) {
+    say(err.message, "err");
+  }
+}
+
+$("t-copy").addEventListener("click", async () => {
+  say((await copyText($("t-value").value)) ? "Token kopiert." : "Kopieren nicht möglich, bitte Text markieren und Strg+C.", "ok");
+});
+$("t-close").addEventListener("click", () => { $("token-box").hidden = true; $("t-value").value = ""; });
 
 $("form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -43,8 +43,30 @@
     </form>
   </section>
 
+  <section id="token-box" hidden>
+    <h2>Token für <span id="t-user"></span></h2>
+    <p class="sub" id="t-info"></p>
+    <textarea id="t-value" readonly rows="4"></textarea>
+    <div class="row">
+      <button class="primary" id="t-copy" type="button">Token kopieren</button>
+      <button id="t-close" type="button">Schließen</button>
+    </div>
+  </section>
+
   <section>
-    <h2>Benutzer</h2>
+    <div class="head">
+      <h2>Benutzer</h2>
+      <div class="lifetime">
+        <label for="t-hours">Token-Laufzeit</label>
+        <select id="t-hours">
+          <option value="1">1 Stunde</option>
+          <option value="8">8 Stunden</option>
+          <option value="24">24 Stunden</option>
+          <option value="168">7 Tage</option>
+          <option value="720">30 Tage</option>
+        </select>
+      </div>
+    </div>
     <table>
       <thead><tr><th>Benutzer</th><th>Mandant</th><th>Gruppen</th><th>Status</th><th></th></tr></thead>
       <tbody id="rows"></tbody>

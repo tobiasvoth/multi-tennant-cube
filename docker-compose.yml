@@ -54,13 +54,19 @@ services:
       - "127.0.0.1:${CUBE_API_PORT:-4100}:4000"
       - "127.0.0.1:${CUBE_SQL_PORT:-15100}:15432"
 
-  # Weboberfläche zum Anlegen/Ändern von Benutzern (schreibt users.csv, Cube liest sie bei jeder Anmeldung)
+  # Weboberfläche zum Anlegen/Ändern von Benutzern und zum Ausstellen von Test-Token
+  # (schreibt users.csv, Cube liest sie bei jeder Anmeldung)
   user_admin:
     build: ./user-admin
     restart: unless-stopped
     environment:
+      # Anmeldung nur aktiv mit ADMIN_AUTH=on (dann ADMIN_PASSWORD, mind. 12 Zeichen). Standard: aus, nur für Tests.
+      ADMIN_AUTH: ${ADMIN_AUTH:-off}
       ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Bitte ADMIN_PASSWORD in .env setzen (mind. 12 Zeichen)}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOWED_HOSTS: ${USER_ADMIN_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # Zum Signieren der Token, die die Oberfläche ausstellt (dasselbe Secret wie bei Cube)
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:?Bitte CUBEJS_API_SECRET in .env setzen}
       USERS_FILE: /data/users.csv
       MODEL_DIR: /model
     volumes:

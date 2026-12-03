@@ -30,3 +30,10 @@
   .empty { color:var(--muted); padding:14px 8px; }
   @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
   .checks.top { margin-top:14px; }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  .head h2 { margin:0; }
+  .lifetime { display:flex; align-items:center; gap:8px; }
+  .lifetime label { margin:0; }
+  .lifetime select { width:auto; }
+  textarea { width:100%; padding:8px 10px; border:1px solid #cfd4dc; border-radius:6px; font:12px/1.4 ui-monospace,Consolas,monospace; resize:vertical; word-break:break-all; }
+  #token-box .sub { margin:0 0 10px; font-size:13px; }

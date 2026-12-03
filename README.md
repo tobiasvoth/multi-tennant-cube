@@ -66,11 +66,12 @@ Das Token läuft nach einer Stunde ab, danach neu erzeugen. In Produktion stellt
 
 ## Benutzerverwaltung (Weboberfläche)
 
-`http://localhost:9999` (nur lokal, per SSH-Tunnel von außen). Anmeldung mit `ADMIN_USER` / `ADMIN_PASSWORD` aus der `.env` (Pflicht, mind. 12 Zeichen).
-Benutzer anlegen, Mandant und Gruppen ändern, sperren/entsperren und löschen. Die Änderung steht sofort in `users.csv`, Cube liest sie bei der nächsten Anmeldung.
+`http://localhost:9999` (nur lokal, per SSH-Tunnel von außen). Benutzer anlegen, Mandant und Gruppen ändern, sperren/entsperren, löschen und **Token ausstellen** (Button „Token“ pro Benutzer, Laufzeit 1 Stunde bis 30 Tage, landet in der Zwischenablage). Die Änderung steht sofort in `users.csv`, Cube liest sie bei der nächsten Anmeldung.
 
+- **Anmeldung:** Standard `ADMIN_AUTH=off`, nur für Tests. Mit `ADMIN_AUTH=on` gilt Basic Auth (`ADMIN_USER` / `ADMIN_PASSWORD`, mind. 12 Zeichen).
+- **Ohne Anmeldung** kann jeder, der die Seite erreicht, Token für jeden Benutzer ausstellen, auch für Admins. Der Port ist deshalb nur auf `127.0.0.1` veröffentlicht, und ein Host-Check (`USER_ADMIN_ALLOWED_HOSTS`) schützt vor Zugriff aus fremden Webseiten. Nicht nach außen öffnen.
+- Die Token signiert die Oberfläche mit `CUBEJS_API_SECRET` (dasselbe Secret wie Cube). Gesperrte Benutzer bekommen kein Token.
 - Mandanten stammen aus den Ordnern unter `model/`, Gruppen sind frei wählbar (Vorschläge: `admin`, `analyst`).
-- Wer die Seite bedienen kann, kann sich selbst zum Admin machen. Das Passwort entsprechend schützen.
 - `users.csv` ändert sich im Betrieb. Bei `git pull` auf dem Server keine Änderungen überschreiben, und danach `docker compose up -d --force-recreate cube_api user_admin`, weil Git die Datei ersetzt und der Bind-Mount sonst noch die alte Datei zeigt.
 - Kommentare in der CSV außerhalb des Kopfes gehen beim Speichern verloren.
 

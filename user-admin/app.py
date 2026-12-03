@@ -5,11 +5,14 @@ Nur Standardbibliothek. Die Datei wird direkt gelesen und geschrieben; Cube lies
 jeder Anmeldung neu (Änderung wirkt sofort, kein Neustart).
 
 Schutz:
-  - HTTP Basic Auth (ADMIN_USER / ADMIN_PASSWORD, Passwort Pflicht, mind. 12 Zeichen)
+  - HTTP Basic Auth (ADMIN_AUTH=on, ADMIN_USER / ADMIN_PASSWORD mind. 12 Zeichen); mit ADMIN_AUTH=off
+    (nur Test) entfällt die Anmeldung, dann ist der Host-Check umso wichtiger
+  - Host-Check (ALLOWED_HOSTS, Standard localhost,127.0.0.1) gegen DNS-Rebinding
   - Änderungen nur mit Header X-Requested-With (verhindert CSRF aus fremden Seiten)
   - Mandanten nur aus dem Ordner model/, Felder streng validiert (kein Komma, kein Zeilenumbruch)
 """
 import base64
+import hashlib
 import hmac
 import json
 import os
@@ -27,6 +30,11 @@ MODEL_DIR = Path(os.environ.get("MODEL_DIR", "/model"))
 PORT = int(os.environ.get("PORT", "9999"))
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+AUTH_ENABLED = os.environ.get("ADMIN_AUTH", "off").strip().lower() == "on"
+API_SECRET = os.environ.get("CUBEJS_API_SECRET", "")
+ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()}
+MAX_TOKEN_HOURS = 24 * 30
+DEFAULT_TOKEN_HOURS = 1
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {  # feste Liste, kein Dateizugriff über den Pfad
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -137,8 +145,42 @@ def clean_active(value):
 
 # --- Aktionen -------------------------------------------------------------------------
 
-def audit(action, user):
-    print(json.dumps({"event": "user_admin", "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": ADMIN_USER, "action": action, "user": user}), flush=True)
+def audit(action, user, extra=None):
+    entry = {"event": "user_admin", "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": ADMIN_USER if AUTH_ENABLED else "-", "action": action, "user": user}
+    entry.update(extra or {})
+    print(json.dumps(entry), flush=True)
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def mint_token(entry, hours):
+    """HS256-JWT wie scripts/make_token.py. Mandant kommt aus der CSV, sub = Benutzername."""
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {"sub": entry["user"], "tenant": entry["tenant"], "groups": entry["groups"], "iat": now, "exp": now + int(hours * 3600)}
+    part = lambda obj: b64url(json.dumps(obj, separators=(",", ":")).encode("utf-8"))
+    unsigned = part(header) + "." + part(payload)
+    signature = hmac.new(API_SECRET.encode("utf-8"), unsigned.encode("ascii"), hashlib.sha256).digest()
+    return unsigned + "." + b64url(signature), payload["exp"]
+
+
+def api_token(user, body):
+    if not API_SECRET:
+        raise ApiError(503, "CUBEJS_API_SECRET ist im Container nicht gesetzt")
+    hours = body.get("hours", DEFAULT_TOKEN_HOURS)
+    if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < hours <= MAX_TOKEN_HOURS:
+        raise ApiError(400, "Laufzeit: mehr als 0 und höchstens %d Stunden" % MAX_TOKEN_HOURS)
+    _, users = read_store()
+    entry = next((u for u in users if u["user"] == user), None)
+    if entry is None:
+        raise ApiError(404, "Benutzer nicht gefunden")
+    if not entry["active"]:
+        raise ApiError(409, "Benutzer ist gesperrt, Cube würde das Token ablehnen")
+    token, exp = mint_token(entry, hours)
+    audit("token", user, {"hours": hours})
+    return {"token": token, "user": user, "tenant": entry["tenant"], "groups": entry["groups"], "expires_at": exp}
 
 
 def api_list():
@@ -230,7 +272,11 @@ class Handler(BaseHTTPRequestHandler):
         return ok_user and ok_pass
 
     def _check_request(self, mutating):
-        if not self._authorized():
+        host = self.headers.get("Host", "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in ALLOWED_HOSTS:
+            self._json(403, {"error": "Host nicht erlaubt (ALLOWED_HOSTS)"})
+            return False
+        if AUTH_ENABLED and not self._authorized():
             time.sleep(0.5)  # bremst Raten
             self._send(
                 HTTPStatus.UNAUTHORIZED,
@@ -294,6 +340,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api_list())
             if method == "POST" and path == "/api/users":
                 return self._json(201, api_create(self._body()))
+            token_suffix = "/token"
+            if method == "POST" and path.startswith("/api/users/") and path.endswith(token_suffix):
+                return self._json(200, api_token(unquote(path[len("/api/users/"):-len(token_suffix)]), self._body()))
             user = self._user_from_path(path)
             if user is not None and method == "PUT":
                 return self._json(200, api_update(user, self._body()))
@@ -320,8 +369,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    if len(ADMIN_PASSWORD) < 12:
-        sys.exit("ADMIN_PASSWORD fehlt oder ist kürzer als 12 Zeichen.")
+    if AUTH_ENABLED and len(ADMIN_PASSWORD) < 12:
+        sys.exit("ADMIN_AUTH=on, aber ADMIN_PASSWORD fehlt oder ist kürzer als 12 Zeichen.")
+    if not AUTH_ENABLED:
+        print("ACHTUNG: Anmeldung ist AUS (ADMIN_AUTH=off). Nur für Tests, Port nicht nach außen öffnen.", flush=True)
+    if not API_SECRET:
+        print("Hinweis: CUBEJS_API_SECRET fehlt, Token können nicht erzeugt werden.", flush=True)
     if not USERS_FILE.exists():
         sys.exit(f"{USERS_FILE} nicht gefunden (Bind-Mount prüfen).")
     print(f"Benutzerverwaltung auf Port {PORT}, Datei {USERS_FILE}", flush=True)
