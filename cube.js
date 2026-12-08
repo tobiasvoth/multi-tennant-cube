@@ -127,6 +127,28 @@ const authenticate = (kind, token, expectedUser) => {
   }
 };
 
+// Superset-Impersonation ("Impersonate logged in user"): Superset verbindet sich mit dem
+// Superset-Benutzernamen und einem gemeinsamen Dienst-Passwort (SQL_IMPERSONATION_PASSWORD).
+// Rechte (Mandant, Gruppen) bestimmt users.csv zum Benutzernamen. Ohne die Variable ist
+// dieser Weg aus. Wer das Passwort kennt, kann jeden Benutzer der CSV annehmen: geheim halten.
+const safeEqual = (a, b) => {
+  const ha = crypto.createHash('sha256').update(String(a ?? '')).digest();
+  const hb = crypto.createHash('sha256').update(String(b ?? '')).digest();
+  return crypto.timingSafeEqual(ha, hb);
+};
+
+const authenticateImpersonated = (userName) => {
+  try {
+    const user = typeof userName === 'string' ? loadUsers().get(userName) : undefined;
+    if (!user) throw new Error('Benutzer nicht in users.csv oder deaktiviert');
+    tenantOf({ securityContext: { tenant: user.tenant } }); // unbekannten Mandanten ablehnen
+    return { tenant: user.tenant, groups: user.groups, sub: userName };
+  } catch (err) {
+    console.log(JSON.stringify({ event: 'auth_failed', kind: 'sql_impersonation', user: userName, reason: err.message }));
+    throw new Error('Anmeldung fehlgeschlagen');
+  }
+};
+
 module.exports = {
   // --- Trennung pro Mandant -------------------------------------------------
   contextToAppId: appIdOf,
@@ -156,10 +178,14 @@ module.exports = {
 
   // SQL-API: Passwort = JWT, Benutzername = sub. Das Passwort wird unverändert zurückgegeben,
   // damit Cube es gegen die Eingabe vergleicht. In sub steht die Person (Nutzungslog).
-  checkSqlAuth: async (req, userName, password) => ({
-    password,
-    securityContext: authenticate('sql', password, userName),
-  }),
+  // Zusätzlich: Passwort = SQL_IMPERSONATION_PASSWORD -> der Superset-Benutzername gilt (siehe oben).
+  checkSqlAuth: async (req, userName, password) => {
+    const shared = process.env.SQL_IMPERSONATION_PASSWORD;
+    if (shared && safeEqual(password, shared)) {
+      return { password, securityContext: authenticateImpersonated(userName) };
+    }
+    return { password, securityContext: authenticate('sql', password, userName) };
+  },
   // Kein Benutzerwechsel in der SQL-API, sonst könnte man den Mandanten wechseln.
   canSwitchSqlUser: () => false,
 

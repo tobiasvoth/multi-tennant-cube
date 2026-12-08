@@ -64,6 +64,17 @@ psql -h localhost -p 15100 -U admin@example.com -d cube -c "SELECT SUM(total_amo
 
 Das Token läuft nach einer Stunde ab, danach neu erzeugen. In Produktion stellt der Identity Provider das JWT aus.
 
+### Superset: „Impersonate logged in user“
+
+Superset kann sich mit dem Namen des angemeldeten Superset-Benutzers an Cube verbinden. Cube nimmt dann Mandant und Gruppen dieses Benutzers aus `users.csv`:
+
+1. In `.env` ein Passwort setzen (`SQL_IMPERSONATION_PASSWORD`, z. B. `openssl rand -hex 32`), dann `docker compose up -d cube_api cube_refresh_worker`.
+2. In Superset die Datenbank als **Postgres** anlegen: `postgresql://cube_service:<SQL_IMPERSONATION_PASSWORD>@<host>:15100/cube` (der Name im URI wird ersetzt).
+3. Unter *Advanced → Security* **Impersonate logged in user** aktivieren.
+4. In `users.csv` einen Eintrag pro Superset-Benutzer anlegen. **Der Benutzername muss exakt dem Superset-Benutzernamen entsprechen.** Fehlt er oder ist `active=false`, wird die Abfrage abgelehnt.
+
+Sicherheit: Wer `SQL_IMPERSONATION_PASSWORD` kennt, kann sich als jeder Benutzer aus `users.csv` anmelden (auch als Admin). Passwort nur in Superset hinterlegen, Port 15100 nicht öffentlich öffnen. JWT-Passwörter pro Benutzer und die REST-API funktionieren unverändert.
+
 ## Benutzerverwaltung (Weboberfläche)
 
 `http://localhost:9999` (nur lokal, per SSH-Tunnel von außen). Benutzer anlegen, Mandant und Gruppen ändern, sperren/entsperren, löschen und **Token ausstellen** (Button „Token“ pro Benutzer, Laufzeit 1 Stunde bis 30 Tage, landet in der Zwischenablage). Die Änderung steht sofort in `users.csv`, Cube liest sie bei der nächsten Anmeldung.

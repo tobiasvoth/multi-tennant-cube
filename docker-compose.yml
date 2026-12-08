@@ -16,6 +16,7 @@ x-cube-env: &cube-env
   CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:?Bitte CUBEJS_API_SECRET in .env setzen}
   CUBEJS_CUBESTORE_HOST: cubestore_router
   CUBEJS_LOG_LEVEL: ${CUBEJS_LOG_LEVEL:-info}
+  SQL_IMPERSONATION_PASSWORD: ${SQL_IMPERSONATION_PASSWORD:-} # Superset-Impersonation, leer = aus
   CUBEJS_SCHEDULED_REFRESH_TIMER: "false" # nur der Refresh-Worker aktualisiert
   # Verbindungsdaten zur Quelldatenbank (Zugangsdaten je Team, gelesen in cube.js)
   DB_HOST: postgres
