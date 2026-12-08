@@ -54,6 +54,4 @@ cubes:
             - total_amount
         # total_amount bleibt sichtbar (Spalte/Metrik in Superset), liefert aber nur NULL
         # (Standard-Maske, ohne "mask" am Measure). Eine admin-Gruppe daneben entmaskt den Wert.
-        member_masking:
-          includes:
-            - total_amount
+
