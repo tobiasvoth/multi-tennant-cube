@@ -61,11 +61,10 @@ cubes:
       # ohne Zeilenfilter haben (z. B. analyst oder admin): Gruppen addieren sich, der
       # Zugriff auf alle Zeilen gewinnt.
       - group: DE
+        # Bewusst ohne member_masking: Masking eines Measures zusammen mit row_level erzeugt
+        # nach einem bekannten Cube-Problem ein ungültiges SQL. total_amount ist hier gesperrt.
         member_level:
           excludes:
-            - total_amount
-        member_masking:
-          includes:
             - total_amount
         row_level:
           filters:
