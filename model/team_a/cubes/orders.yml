@@ -54,4 +54,22 @@ cubes:
             - total_amount
         # total_amount bleibt sichtbar (Spalte/Metrik in Superset), liefert aber nur NULL
         # (Standard-Maske, ohne "mask" am Measure). Eine admin-Gruppe daneben entmaskt den Wert.
+        member_masking:
+          includes:
+            - total_amount
+      # Nur Zeilen aus Deutschland. Benutzer mit dieser Gruppe sollten keine weitere Gruppe
+      # ohne Zeilenfilter haben (z. B. analyst oder admin): Gruppen addieren sich, der
+      # Zugriff auf alle Zeilen gewinnt.
+      - group: DE
+        member_level:
+          excludes:
+            - total_amount
+        member_masking:
+          includes:
+            - total_amount
+        row_level:
+          filters:
+            - member: country
+              operator: equals
+              values: ["DE"]
 
